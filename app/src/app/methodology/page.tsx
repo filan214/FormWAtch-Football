@@ -287,7 +287,7 @@ export default async function MethodologyPage() {
         <p className="microlabel max-w-3xl leading-relaxed">
           Stack: Understat data via soccerdata · scipy + ruptures +
           scikit-learn detectors · Supabase Postgres · weekly GitHub Actions
-          pipeline · narratives by minimax-m3.1-flash via ZenMux, validated
+          pipeline · narratives by free OpenRouter models (Nemotron first), validated
           against a Zod schema and cached by evidence hash · this dashboard
           is Next.js + Drizzle + Recharts.
         </p>

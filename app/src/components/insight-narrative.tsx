@@ -18,8 +18,8 @@ export function InsightNarrative({
   model: string | null;
 }) {
   const color = TYPE_META[anomalyType].color;
-  // stored as "vendor/model"; the vendor prefix is noise on the card
-  const modelName = model?.split("/").pop();
+  // stored as "vendor/model:free"; vendor prefix and tier suffix are noise
+  const modelName = model?.split("/").pop()?.replace(/:free$/, "");
   return (
     <article className="border-l-2 bg-card" style={{ borderLeftColor: color }}>
       <div className="px-6 py-6 sm:px-8">

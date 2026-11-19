@@ -132,30 +132,38 @@ def test_prompt_forbids_fantasy_for_role_change() -> None:
 # --- generate_insight retry behavior ----------------------------------------
 
 class _Resp:
-    def __init__(self, content: str):
+    def __init__(self, content: str, model: str = "nvidia/nemotron-3.5-super-vl:free"):
         self._content = content
+        self._model = model
 
     def raise_for_status(self) -> None:
         pass
 
     def json(self) -> dict:
-        return {"choices": [{"message": {"content": self._content}}]}
+        return {"model": self._model, "choices": [{"message": {"content": self._content}}]}
+
+
+@pytest.fixture(autouse=True)
+def _provider_env(monkeypatch) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
+    monkeypatch.setattr(narrative, "RETRY_DELAY_S", 0)
 
 
 def test_generate_recovers_on_retry(monkeypatch) -> None:
-    monkeypatch.setenv("ZENMUX_API_KEY", "test-key")
     responses = iter(["not json at all", json.dumps(VALID_PAYLOAD)])
     calls = []
     monkeypatch.setattr(
         narrative.httpx, "post",
         lambda *a, **kw: calls.append(1) or _Resp(next(responses)),
     )
-    assert generate_insight(PLAYER, ANOMALY, MATCH_LINES) == VALID_PAYLOAD
+    assert generate_insight(PLAYER, ANOMALY, MATCH_LINES) == (
+        VALID_PAYLOAD, "nvidia/nemotron-3.5-super-vl:free",
+    )
     assert len(calls) == 2
 
 
 def test_generate_gives_up_after_two_failures(monkeypatch) -> None:
-    monkeypatch.setenv("ZENMUX_API_KEY", "test-key")
     calls = []
     monkeypatch.setattr(
         narrative.httpx, "post",
@@ -163,6 +171,15 @@ def test_generate_gives_up_after_two_failures(monkeypatch) -> None:
     )
     assert generate_insight(PLAYER, ANOMALY, MATCH_LINES) is None
     assert len(calls) == 2
+
+
+def test_records_the_fallback_model_that_answered(monkeypatch) -> None:
+    monkeypatch.setattr(
+        narrative.httpx, "post",
+        lambda *a, **kw: _Resp(json.dumps(VALID_PAYLOAD), model="baidu/ernie-5.5-flash-preview:free"),
+    )
+    _, model = generate_insight(PLAYER, ANOMALY, MATCH_LINES)
+    assert model == "baidu/ernie-5.5-flash-preview:free"
 
 
 # --- provider request ------------------------------------------------------
@@ -178,27 +195,34 @@ def _capture_post(monkeypatch) -> dict:
     return sent
 
 
-def test_request_goes_to_zenmux_with_default_model(monkeypatch) -> None:
-    monkeypatch.setenv("ZENMUX_API_KEY", "test-key")
-    monkeypatch.delenv("ZENMUX_MODEL", raising=False)
+def test_request_goes_to_openrouter_with_free_fallbacks(monkeypatch) -> None:
     sent = _capture_post(monkeypatch)
 
     generate_insight(PLAYER, ANOMALY, MATCH_LINES)
 
-    assert sent["url"] == "https://zenmux.ai/api/v1/chat/completions"
+    assert sent["url"] == "https://openrouter.ai/api/v1/chat/completions"
     assert sent["headers"]["Authorization"] == "Bearer test-key"
-    assert sent["body"]["model"] == narrative.DEFAULT_MODEL
+    assert sent["body"]["models"] == narrative.DEFAULT_MODELS
+    # the account has no balance: every model must be a free one
+    assert all(m.endswith(":free") for m in sent["body"]["models"])
     # reasoning tokens count against the cap; 2000 truncated real insights
     assert sent["body"]["max_tokens"] >= 6000
 
 
-@pytest.mark.parametrize("configured", ["vendor/other-model", ""])
-def test_model_override_from_env(monkeypatch, configured: str) -> None:
-    monkeypatch.setenv("ZENMUX_API_KEY", "test-key")
-    monkeypatch.setenv("ZENMUX_MODEL", configured)
+def test_model_override_replaces_primary(monkeypatch) -> None:
+    monkeypatch.setenv("OPENROUTER_MODEL", "vendor/other-model:free")
     sent = _capture_post(monkeypatch)
 
     generate_insight(PLAYER, ANOMALY, MATCH_LINES)
 
-    # an empty variable (unset GitHub var) falls back to the default
-    assert sent["body"]["model"] == (configured or narrative.DEFAULT_MODEL)
+    assert sent["body"]["models"] == ["vendor/other-model:free", *narrative.DEFAULT_MODELS[:2]]
+
+
+def test_empty_override_uses_defaults(monkeypatch) -> None:
+    # an unset GitHub variable arrives as an empty string
+    monkeypatch.setenv("OPENROUTER_MODEL", "")
+    sent = _capture_post(monkeypatch)
+
+    generate_insight(PLAYER, ANOMALY, MATCH_LINES)
+
+    assert sent["body"]["models"] == narrative.DEFAULT_MODELS

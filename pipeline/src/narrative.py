@@ -1,4 +1,4 @@
-"""AI narrative layer (guide Steps 3.1-3.2) — ZenMux insights.
+"""AI narrative layer (guide Steps 3.1-3.2) — OpenRouter insights.
 
 One structured-JSON insight per active anomaly at severity >= 60, cached in
 ``ai_insights`` keyed by a hash of the anomaly evidence: unchanged evidence
@@ -6,12 +6,18 @@ on a re-run regenerates nothing. The payload mirrors the app's Zod
 ``AnomalyInsight`` schema (PRD §6.2) and is validated with jsonschema before
 caching; on parse/validation failure the call is retried once, then the
 anomaly is simply left without an insight (the UI renders a fallback).
+
+Only free (``:free``) OpenRouter models are used: the account carries no
+credit balance and paid models reject calls without one. Free models are
+often rate-limited upstream, so each request lists fallbacks that OpenRouter
+tries in order, and the model that actually answered is stored per insight.
 """
 
 import hashlib
 import json
 import logging
 import os
+import time
 from datetime import datetime, timezone
 
 import httpx
@@ -19,9 +25,17 @@ import jsonschema
 
 logger = logging.getLogger(__name__)
 
-# ZenMux is OpenAI-compatible; ZENMUX_MODEL overrides the default model.
-DEFAULT_MODEL = "minimax/minimax-m3.1-flash"
-ZENMUX_URL = "https://zenmux.ai/api/v1/chat/completions"
+# Tried in order by OpenRouter; OPENROUTER_MODEL replaces the primary.
+DEFAULT_MODELS = [
+    "nvidia/nemotron-3.5-super-vl:free",
+    "baidu/ernie-5.5-flash-preview:free",
+    # slower (~60s) but valid on real prompts; the generic "openrouter/free"
+    # router was dropped because it picked unvetted models (a code model
+    # wrote a "goal surge" headline for a player with no goals)
+    "inclusionai/ling-3.2-flash:free",
+]
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+RETRY_DELAY_S = 15  # free-model 429s are usually short-lived
 MIN_SEVERITY = 60
 FANTASY_TYPES = {"FINISHING_SLUMP", "OVERPERFORMANCE_RISK", "BREAKOUT"}
 ANOMALY_TYPES = [
@@ -169,17 +183,23 @@ Respond with JSON only, exactly these fields:
 Explain plain language first, technical second. Do not invent facts not in the evidence (no injury or transfer claims)."""
 
 
-def _model() -> str:
+def _models() -> list[str]:
+    """Model fallback list, at most three entries."""
     # read per call: an unset GitHub variable arrives as an empty string
-    return os.environ.get("ZENMUX_MODEL") or DEFAULT_MODEL
+    override = os.environ.get("OPENROUTER_MODEL", "").strip()
+    if not override:
+        return list(DEFAULT_MODELS)
+    return [override] + [m for m in DEFAULT_MODELS if m != override][:2]
 
 
-def _call_llm(prompt: str) -> dict:
+def _call_llm(prompt: str) -> tuple[dict, str]:
+    """Return the parsed JSON payload and the model that produced it."""
+    models = _models()
     r = httpx.post(
-        ZENMUX_URL,
-        headers={"Authorization": f"Bearer {os.environ['ZENMUX_API_KEY']}"},
+        OPENROUTER_URL,
+        headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"},
         json={
-            "model": _model(),
+            "models": models,
             "messages": [
                 {"role": "system", "content": SYSTEM},
                 {"role": "user", "content": prompt},
@@ -189,26 +209,35 @@ def _call_llm(prompt: str) -> dict:
             # thinking left too little room and truncated the JSON mid-string
             "max_tokens": 8000,
         },
-        timeout=60,
+        timeout=120,  # free models are slower; real insights took 15-30s
     )
     r.raise_for_status()
-    text = r.json()["choices"][0]["message"]["content"]
-    return json.loads(text.replace("```json", "").replace("```", "").strip())
+    body = r.json()
+    text = body["choices"][0]["message"]["content"]
+    payload = json.loads(text.replace("```json", "").replace("```", "").strip())
+    return payload, body.get("model") or models[0]
 
 
-def generate_insight(player: dict, anomaly: dict, match_lines: list[dict]) -> dict | None:
-    """Generate and validate one insight; one retry, then give up (None)."""
+def generate_insight(
+    player: dict, anomaly: dict, match_lines: list[dict]
+) -> tuple[dict, str] | None:
+    """Generate and validate one insight; one retry, then give up (None).
+
+    Returns the payload and the model that served it.
+    """
     prompt = build_prompt(player, anomaly, match_lines)
     for attempt in (1, 2):
         try:
-            payload = _call_llm(prompt)
+            payload, model = _call_llm(prompt)
             validate_insight(payload, anomaly["anomaly_type"])
-            return payload
+            return payload, model
         except Exception as e:  # noqa: BLE001 - any parse/validation/HTTP failure
             logger.warning(
                 "Insight attempt %d failed for anomaly %s: %s",
                 attempt, anomaly.get("id"), e,
             )
+            if attempt == 1:
+                time.sleep(RETRY_DELAY_S)
     return None
 
 
@@ -268,14 +297,15 @@ def sync_insights(min_severity: int = MIN_SEVERITY) -> dict:
             continue
         player = players.get(a["player_id"], {})
         lines = _last_match_lines(a["player_id"], player.get("team"))
-        payload = generate_insight(player, a, lines)
-        if payload is None:
+        result = generate_insight(player, a, lines)
+        if result is None:
             failed += 1
             continue
+        payload, model = result
         db.upsert_insight({
             "anomaly_id": a["id"],
             "payload": payload,
-            "model": _model(),
+            "model": model,
             "evidence_hash": h,
             "generated_at": datetime.now(timezone.utc).isoformat(),
         })
