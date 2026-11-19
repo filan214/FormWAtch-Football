@@ -21,7 +21,7 @@ from dotenv import load_dotenv
 
 from . import db
 from .detect import run_detection
-from .ingest import fetch_epl_stats
+from .ingest import SourceUnavailable, fetch_epl_stats
 from .narrative import sync_insights
 from .seasons import current_season, seasons_to_fetch, seed_new_season_priors
 from .transform import (
@@ -64,6 +64,9 @@ SCHEDULE_COLUMNS = {
 }
 
 PAGE_SIZE = 1000  # PostgREST caps response rows; paginate reads
+
+# pipeline_runs.status for a run that found the data source offline
+SKIPPED = "skipped"
 
 
 def _norm(name: str) -> str:
@@ -386,6 +389,17 @@ def main() -> None:
             f"{detection['resolved']} resolved ({detection['active']} active). "
             f"Insights: {insights['generated']} generated, "
             f"{insights['skipped']} cached, {insights['failed']} failed."
+        )
+    except SourceUnavailable as e:
+        # Upstream outage: nothing was written, existing anomalies stay as
+        # they are. Record it and exit 0 so a third-party outage doesn't turn
+        # every scheduled run red; a DB failure here still raises.
+        finished = datetime.now(timezone.utc).isoformat()
+        db.log_pipeline_run(started, finished, SKIPPED, None, 0, 0)
+        logger.warning("Run skipped: %s", e)
+        print(
+            "::warning title=Understat unavailable::"
+            f"Run skipped, data unchanged. {e}"
         )
     except Exception:
         finished = datetime.now(timezone.utc).isoformat()

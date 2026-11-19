@@ -18,10 +18,15 @@ export async function SiteFooter() {
                 className={
                   run.status === "success"
                     ? "inline-block size-1.5 rounded-full bg-primary"
-                    : "inline-block size-1.5 rounded-full bg-destructive"
+                    : run.status === "skipped"
+                      ? "inline-block size-1.5 rounded-full bg-muted-foreground"
+                      : "inline-block size-1.5 rounded-full bg-destructive"
                 }
               />
-              last run {run.status ?? "unknown"} ·{" "}
+              {run.status === "skipped"
+                ? "last run skipped (Understat offline)"
+                : `last run ${run.status ?? "unknown"}`}{" "}
+              ·{" "}
               {fmtDate(run.finishedAt)} · mw {run.matchweek ?? "—"}
             </>
           ) : (

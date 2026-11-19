@@ -13,10 +13,19 @@ One cache entry must never be trusted: soccerdata reads its season catalog
 season hides the new one and the run silently re-ingests old data. The
 catalog is dropped before every fetch, and a requested season that is
 still missing fails the run loudly.
+
+Understat itself can go offline (Nov 2026: every URL served a "We will
+come back soon" HTML page with status 200). That is an upstream outage, not
+a pipeline bug, so it surfaces as ``SourceUnavailable`` and the orchestrator
+records a skipped run instead of failing. soccerdata caches whatever body it
+receives, so outage pages saved as ``*.json`` are purged before and after
+each fetch — otherwise they would be read back as data once Understat
+returns.
 """
 
 import logging
 from datetime import date
+from pathlib import Path
 
 import soccerdata as sd
 
@@ -29,6 +38,49 @@ LEAGUE = "ENG-Premier League"
 # Understat lists a season only once its first matches exist, so the new
 # season may legitimately be absent until kickoff in August.
 KICKOFF_GRACE_MONTH = 8
+
+
+class SourceUnavailable(RuntimeError):
+    """Understat is unreachable or serving a non-data page (outage)."""
+
+
+def purge_non_json_cache(data_dir: Path) -> int:
+    """Delete cached ``*.json`` files whose body is not JSON (e.g. an HTML page).
+
+    Returns the number of files removed.
+    """
+    removed = 0
+    for path in Path(data_dir).glob("*.json"):
+        try:
+            with path.open("rb") as fh:
+                head = fh.read(64).lstrip()
+        except OSError:
+            continue
+        if head[:1] not in (b"{", b"["):
+            path.unlink(missing_ok=True)
+            removed += 1
+    if removed:
+        logger.warning("Purged %d non-JSON Understat cache file(s)", removed)
+    return removed
+
+
+def read_season_catalog(understat: sd.Understat) -> list[str]:
+    """Return the seasons Understat lists, in PRD form ('2026-27').
+
+    This is the first network request of a run, so any failure here means
+    the source is down rather than a parsing bug further in.
+
+    Raises:
+        SourceUnavailable: if the catalog cannot be fetched or parsed.
+    """
+    try:
+        listed = understat.read_seasons().index.get_level_values("season")
+    except Exception as e:  # noqa: BLE001 - any failure here is the source
+        purge_non_json_cache(understat.data_dir)
+        raise SourceUnavailable(
+            f"Understat season catalog unavailable ({type(e).__name__}: {e})"
+        ) from e
+    return [_season_label(s) for s in listed]
 
 
 def _make_understat(seasons: list[str]) -> sd.Understat:
@@ -97,13 +149,14 @@ def fetch_epl_stats(seasons: list[str]) -> dict:
                       team xG (``home_xg``/``away_xg``) and ``is_result``.
 
     Raises:
-        RuntimeError: if Understat cannot be reached, or a requested season
-            is not listed (see ``check_seasons_available``).
+        SourceUnavailable: if Understat is offline (see ``read_season_catalog``).
+        RuntimeError: if a requested season is not listed (see
+            ``check_seasons_available``).
     """
     understat = _make_understat(seasons)
+    purge_non_json_cache(understat.data_dir)
     refresh_season_index(understat)
-    listed = understat.read_seasons().index.get_level_values("season")
-    check_seasons_available(seasons, [_season_label(s) for s in listed])
+    check_seasons_available(seasons, read_season_catalog(understat))
     stats = understat.read_player_match_stats()
     schedule = understat.read_schedule()
     return {"stats": stats, "schedule": schedule}
