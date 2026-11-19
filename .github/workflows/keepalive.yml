@@ -1,0 +1,46 @@
+name: keepalive
+on:
+  # Daily, independent of Understat: the Nov 2026 Understat outage made every
+  # pipeline run fail before touching the DB, and the Supabase free tier
+  # paused the project. A daily query keeps it active whatever the source does.
+  schedule:
+    - cron: "23 3 * * *"   # every day 03:23 UTC
+  workflow_dispatch:
+
+permissions:
+  actions: write    # re-enable scheduled workflows (see second step)
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-24.04   # pinned: ubuntu-latest moves to 26.04 from Oct 2026
+    timeout-minutes: 10
+    steps:
+      - name: Query Supabase (prevents free-tier inactivity pause)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 \
+              "${SUPABASE_URL%/}/rest/v1/pipeline_runs?select=id&order=id.desc&limit=1" \
+              -H "apikey: $SUPABASE_SERVICE_KEY" \
+              -H "Authorization: Bearer $SUPABASE_SERVICE_KEY") || code=000
+            if [ "$code" = "200" ]; then echo "Supabase OK"; exit 0; fi
+            echo "attempt $attempt: HTTP $code"
+            sleep 30
+          done
+          echo "::error title=Supabase unreachable::Project may be paused — restore it in the Supabase dashboard."
+          exit 1
+
+      - name: Keep scheduled workflows enabled
+        # GitHub disables cron workflows in a repo with no activity for 60
+        # days; re-enabling them through the API resets that timer.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for wf in weekly-pipeline.yml preseason-refresh.yml keepalive.yml; do
+            gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/enable" \
+              && echo "enabled ${wf}"
+          done
