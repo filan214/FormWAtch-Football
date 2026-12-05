@@ -14,6 +14,7 @@ import {
   playerMatchStats,
   players,
 } from "@/db/schema";
+import type { AnomalyEvidence } from "@/types/evidence";
 import type { AnomalyType } from "@/types/insight";
 
 async function safe<T>(label: string, fn: () => Promise<T>): Promise<T | null> {
@@ -44,6 +45,20 @@ export interface FeedRow {
   persistenceWeeks: number;
   fdrAdjustedP: number | null;
   asOf: string | null;
+  /** Primary metric's usual vs recent per-90 rate, read from evidence. */
+  primaryMetric: string | null;
+  baselineRate: number | null;
+  recentRate: number | null;
+}
+
+function primaryRates(evidence: AnomalyEvidence | null) {
+  const primaryMetric = evidence?.primary_metric ?? null;
+  const m = primaryMetric ? evidence?.metrics?.[primaryMetric] : undefined;
+  return {
+    primaryMetric,
+    baselineRate: m?.baseline_rate ?? null,
+    recentRate: m?.recent_rate ?? null,
+  };
 }
 
 export async function fetchFeed(filters: FeedFilters): Promise<FeedRow[] | null> {
@@ -90,6 +105,7 @@ export async function fetchFeed(filters: FeedFilters): Promise<FeedRow[] | null>
       persistenceWeeks: r.evidence?.persistence_weeks ?? 1,
       fdrAdjustedP: r.fdrAdjustedP,
       asOf: r.evidence?.as_of ?? null,
+      ...primaryRates(r.evidence),
     }));
   });
 }

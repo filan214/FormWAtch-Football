@@ -12,7 +12,7 @@ import {
 
 import type { PlayerAnomaly, TimelinePoint } from "@/db/queries";
 import { TYPE_META } from "@/lib/anomaly";
-import { fmt, fmtDate } from "@/lib/format";
+import { fmt, fmtDate, fmtSigned } from "@/lib/format";
 
 function monthTick(date: string): string {
   const d = new Date(date);
@@ -44,8 +44,9 @@ function TimelineTooltip({
         {fmtDate(p.date)} · vs {p.opponent}
       </p>
       <p className="mt-1 text-muted-foreground">
-        composite {fmt(p.composite)} · {p.goals} G · {fmt(p.xgP90)} xG/90 ·{" "}
-        {p.minutes}&#39;
+        form {fmtSigned(p.composite)} · {p.goals}{" "}
+        {p.goals === 1 ? "goal" : "goals"} · {fmt(p.xgP90)} xG per game ·{" "}
+        {p.minutes} min
       </p>
     </div>
   );
@@ -86,7 +87,7 @@ export function FormTimelineChart({
     .map((a) => ({
       date: nearestPoint(points, a.asOf!),
       color: TYPE_META[a.anomalyType].color,
-      short: TYPE_META[a.anomalyType].short,
+      short: TYPE_META[a.anomalyType].label,
     }))
     .filter(
       (m): m is { date: string; color: string; short: string } =>
@@ -153,7 +154,7 @@ export function FormTimelineChart({
               stroke={m.color}
               strokeWidth={1.5}
               label={{
-                value: "regime shift",
+                value: "style changed",
                 position: "top",
                 fill: m.color,
                 fontSize: 10,

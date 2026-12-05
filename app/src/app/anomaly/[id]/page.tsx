@@ -10,13 +10,16 @@ import {
   InsightNarrative,
 } from "@/components/insight-narrative";
 import { MatchesTable } from "@/components/matches-table";
+import { PlainSummary } from "@/components/plain-summary";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { PosteriorCurves } from "@/components/posterior-curves";
+import { Term } from "@/components/term";
 import { TypeBadge } from "@/components/type-badge";
 import { fetchAnomalyDetail } from "@/db/queries";
 import { TYPE_META, metricLabel, severityTier } from "@/lib/anomaly";
 import { fmtDate, fmtP } from "@/lib/format";
 import { fitGammaFromCi, posteriorCurves } from "@/lib/gamma";
+import { DETECTOR_PLAIN, confidenceBand, plainMetric } from "@/lib/plain";
 import { parseInsight } from "@/types/insight";
 
 export const revalidate = 3600;
@@ -62,6 +65,7 @@ export default async function AnomalyPage({
   const tier = severityTier(anomaly.severity ?? 0);
   const evidence = anomaly.evidence;
   const insight = insightPayload ? parseInsight(insightPayload) : null;
+  const confidence = confidenceBand(anomaly.fdrAdjustedP);
 
   // Posterior curves for the primary metric, reconstructed from stored CIs
   const primaryName = evidence?.primary_metric ?? null;
@@ -137,7 +141,7 @@ export default async function AnomalyPage({
               <span className="microlabel">
                 {player.team ?? "—"}
                 {player.position ? ` · ${player.position}` : ""}
-                {anomaly.matchweek ? ` · mw ${anomaly.matchweek}` : ""}
+                {anomaly.matchweek ? ` · matchweek ${anomaly.matchweek}` : ""}
                 {evidence?.as_of ? ` · as of ${fmtDate(evidence.as_of)}` : ""}
               </span>
             </div>
@@ -164,25 +168,37 @@ export default async function AnomalyPage({
         </div>
       </header>
 
+      <PlainSummary
+        type={anomaly.anomalyType}
+        severity={anomaly.severity ?? 0}
+        evidence={evidence}
+        fdrP={anomaly.fdrAdjustedP}
+      />
+
       {anomaly.detectorsFired?.length ? (
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <span className="microlabel">detectors fired</span>
+          <span className="microlabel">what triggered it</span>
           {anomaly.detectorsFired.map((d) => (
             <span
               key={d}
-              className="rounded-sm border border-border bg-card px-2 py-1 font-mono text-[0.6875rem] text-foreground/80"
+              title={d}
+              className="rounded-sm border border-border bg-card px-2 py-1 text-xs text-foreground/80"
             >
-              {d}
+              {DETECTOR_PLAIN(d)}
             </span>
           ))}
-          <span className="microlabel ml-auto">
-            fdr-adjusted p {fmtP(anomaly.fdrAdjustedP)}
-          </span>
+          {confidence ? (
+            <span className="microlabel ml-auto">
+              <Term k="fdr" extra={`adjusted p = ${fmtP(anomaly.fdrAdjustedP)}`}>
+                {confidence.label}
+              </Term>
+            </span>
+          ) : null}
         </div>
       ) : null}
 
       <div className="mt-8 grid gap-8 lg:grid-cols-3">
-        <div className="space-y-8 lg:col-span-2">
+        <div className="min-w-0 space-y-8 lg:col-span-2">
           {insight ? (
             <InsightNarrative
               insight={insight}
@@ -197,10 +213,10 @@ export default async function AnomalyPage({
             <section className="rounded-sm border border-border bg-card px-5 py-5">
               <div className="flex items-baseline justify-between gap-4">
                 <h2 className="font-display text-xl font-semibold uppercase tracking-wide">
-                  Baseline vs recent
+                  Usual level vs last 6 games
                 </h2>
                 <p className="microlabel">
-                  <span className="text-foreground/60">■</span> baseline{" "}
+                  <span className="text-foreground/60">■</span> usual{" "}
                   <span style={{ color: meta.color }}>■</span> last 6
                 </p>
               </div>
@@ -214,11 +230,10 @@ export default async function AnomalyPage({
           {matchLines.length > 0 ? (
             <section className="rounded-sm border border-border bg-card px-5 py-5">
               <h2 className="font-display text-xl font-semibold uppercase tracking-wide">
-                The matches behind it
+                The games behind it
               </h2>
               <p className="microlabel mt-1">
-                last {matchLines.length} qualifying appearances before the
-                evaluation date
+                his last {matchLines.length} games of 30+ minutes
               </p>
               <div className="mt-3">
                 <MatchesTable data={matchLines} />
@@ -227,14 +242,14 @@ export default async function AnomalyPage({
           ) : null}
         </div>
 
-        <aside className="space-y-8">
+        <aside className="min-w-0 space-y-8">
           {curves && primaryName ? (
             <section className="rounded-sm border border-border bg-card px-5 py-5">
               <h2 className="font-display text-xl font-semibold uppercase tracking-wide">
-                The two posteriors
+                How sure is the change?
               </h2>
               <p className="microlabel mt-1">
-                {metricLabel(primaryName)} rate /90 · baseline vs last 6
+                {plainMetric(primaryName)} per game · usual vs last 6
               </p>
               <PosteriorCurves
                 points={curves.points}
@@ -243,15 +258,15 @@ export default async function AnomalyPage({
                 recentMean={curves.recentMean}
               />
               <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                Gamma posterior densities reconstructed from the stored 90%
-                credible intervals. When the colored hump pulls clear of the
-                grey one, the form change is real — not sampling noise.
+                The grey hump is where his usual rate most likely sits, the
+                colored one is his recent rate. The less they overlap, the more
+                certain the change.
               </p>
             </section>
           ) : null}
 
           <section>
-            <h2 className="microlabel mb-2">Evidence, metric by metric</h2>
+            <h2 className="microlabel mb-2">The numbers behind it</h2>
             {evidence ? (
               <EvidencePanel evidence={evidence} color={meta.color} />
             ) : (

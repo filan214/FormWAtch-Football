@@ -5,10 +5,13 @@ import { notFound } from "next/navigation";
 import { EmptyState, OfflineState } from "@/components/empty-state";
 import { FormTimelineChart } from "@/components/form-timeline-chart";
 import { PlayerAvatar } from "@/components/player-avatar";
+import { StatsDisclosure } from "@/components/stats-disclosure";
+import { Term } from "@/components/term";
 import { TypeBadge } from "@/components/type-badge";
 import { fetchPlayerTimeline } from "@/db/queries";
 import { severityTier } from "@/lib/anomaly";
 import { fmtDate } from "@/lib/format";
+import { persistenceText } from "@/lib/plain";
 
 export const revalidate = 3600;
 
@@ -67,7 +70,7 @@ export default async function PlayerPage({
             {player.team ?? "—"}
             {player.position ? ` · ${player.position}` : ""}
             {points.length
-              ? ` · ${points.length} qualifying matches on record`
+              ? ` · ${points.length} games of 30+ minutes on record`
               : ""}
           </p>
           <h1 className="mt-1 font-display text-4xl font-bold uppercase leading-none tracking-tight sm:text-6xl">
@@ -76,7 +79,7 @@ export default async function PlayerPage({
         </div>
         {active.length > 0 ? (
           <div className="flex flex-col items-end gap-2">
-            <p className="microlabel">currently flagged</p>
+            <p className="microlabel">on the board now</p>
             <div className="flex flex-wrap justify-end gap-2">
               {active.map((a) => (
                 <Link key={a.id} href={`/anomaly/${a.id}`}>
@@ -94,24 +97,36 @@ export default async function PlayerPage({
             Form timeline
           </h2>
           <p className="microlabel">
-            composite involvement index · z-scored per-90s, averaged
+            above the line: more involved than his usual · below: quieter
           </p>
         </div>
         {points.length >= 2 ? (
           <div className="mt-4">
             <FormTimelineChart points={points} anomalies={anomalies} />
+            <p className="microlabel mt-2 flex flex-wrap gap-x-4 gap-y-1">
+              <span>
+                ━ <Term k="styleChange">style changed</Term>
+              </span>
+              <span>┅ flagged week</span>
+              <span>┈ new season</span>
+            </p>
           </div>
         ) : (
           <p className="mt-4 text-sm text-muted-foreground">
             Not enough qualifying matches to draw a timeline yet.
           </p>
         )}
-        <p className="mt-3 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-          This is the exact signal the PELT change-point detector reads: each
-          per-90 involvement metric z-scored over the player&#39;s own
-          history, then averaged per match. Solid verticals are detected
-          regime shifts; dashed verticals mark anomaly evaluation weeks.
-        </p>
+        <div className="mt-3">
+          <StatsDisclosure label="How this line is built">
+            <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
+              This is the exact signal the PELT change-point detector reads:
+              each per-90 involvement metric z-scored over the player&#39;s
+              own history, then averaged per match. Solid verticals are
+              detected regime shifts; dashed verticals mark anomaly evaluation
+              weeks.
+            </p>
+          </StatsDisclosure>
+        </div>
       </section>
 
       <section className="mt-10">
@@ -144,9 +159,9 @@ export default async function PlayerPage({
                     </span>
                     <TypeBadge type={a.anomalyType} size="sm" />
                     <span className="microlabel hidden sm:inline">
-                      {a.asOf ? `as of ${fmtDate(a.asOf)}` : ""}
-                      {a.matchweek ? ` · mw ${a.matchweek}` : ""}
-                      {` · ${a.persistenceWeeks} wk${a.persistenceWeeks === 1 ? "" : "s"}`}
+                      {a.asOf ? fmtDate(a.asOf) : ""}
+                      {a.matchweek ? ` · matchweek ${a.matchweek}` : ""}
+                      {` · ${persistenceText(a.persistenceWeeks)}`}
                     </span>
                     <span className="microlabel ml-auto flex items-center gap-1.5">
                       <span
@@ -156,7 +171,11 @@ export default async function PlayerPage({
                             : "inline-block size-1.5 rounded-full bg-muted-foreground/50"
                         }
                       />
-                      {a.status ?? "unknown"}
+                      {a.status === "active"
+                        ? "ongoing"
+                        : a.status === "resolved"
+                          ? "faded"
+                          : (a.status ?? "unknown")}
                     </span>
                     <span
                       aria-hidden

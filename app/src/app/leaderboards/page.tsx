@@ -17,16 +17,16 @@ export default async function LeaderboardsPage() {
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       <header className="rise border-b border-border pb-8">
         <p className="microlabel">
-          {data?.season ? `EPL ${data.season}` : "EPL"} · qualifying
-          appearances only (≥ 30 minutes)
+          {data?.season ? `EPL ${data.season}` : "EPL"} · games of 30+
+          minutes only
         </p>
         <h1 className="mt-2 font-display text-5xl font-bold uppercase leading-[0.95] tracking-tight sm:text-7xl">
           Leader<span className="text-primary">boards</span>
         </h1>
         <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted-foreground">
-          Season-scale context around the weekly anomaly board: who is beating
-          their expected numbers, whose underlying volume just jumped, and who
-          the regression bath is being drawn for.
+          The whole-season picture behind the weekly board: who keeps scoring
+          more than their chances, whose chances suddenly got better, and who
+          is due to cool off.
         </p>
       </header>
 

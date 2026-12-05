@@ -27,7 +27,8 @@ export async function SiteFooter() {
                 ? "last run skipped (Understat offline)"
                 : `last run ${run.status ?? "unknown"}`}{" "}
               ·{" "}
-              {fmtDate(run.finishedAt)} · mw {run.matchweek ?? "—"}
+              {fmtDate(run.finishedAt)}
+              {run.matchweek ? ` · matchweek ${run.matchweek}` : ""}
             </>
           ) : (
             <>

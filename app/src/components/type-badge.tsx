@@ -1,6 +1,25 @@
+import {
+  Activity,
+  Flame,
+  type LucideIcon,
+  Shuffle,
+  Target,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
+
 import { TYPE_META } from "@/lib/anomaly";
 import type { AnomalyType } from "@/types/insight";
 import { cn } from "@/lib/utils";
+
+const TYPE_ICON: Record<AnomalyType, LucideIcon> = {
+  BREAKOUT: TrendingUp,
+  FORM_COLLAPSE: TrendingDown,
+  FINISHING_SLUMP: Target,
+  OVERPERFORMANCE_RISK: Flame,
+  WORKLOAD_SPIKE: Activity,
+  ROLE_CHANGE: Shuffle,
+};
 
 export function TypeBadge({
   type,
@@ -10,6 +29,7 @@ export function TypeBadge({
   size?: "sm" | "md";
 }) {
   const meta = TYPE_META[type];
+  const Icon = TYPE_ICON[type];
   return (
     <span
       className={cn(
@@ -22,10 +42,7 @@ export function TypeBadge({
         backgroundColor: `${meta.color}14`,
       }}
     >
-      <span
-        className="inline-block size-1.5 -skew-x-12"
-        style={{ backgroundColor: meta.color }}
-      />
+      <Icon aria-hidden className="size-3 shrink-0" strokeWidth={2.25} />
       {meta.label}
     </span>
   );

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AnomalyRow } from "@/components/anomaly-row";
 import { EmptyState, OfflineState } from "@/components/empty-state";
 import { FeedFilters } from "@/components/feed-filters";
+import { ThisWeekStrip } from "@/components/this-week-strip";
 import { fetchActiveTeams, fetchFeed } from "@/db/queries";
 import { fmtDate } from "@/lib/format";
 import { ANOMALY_TYPES, type AnomalyType } from "@/types/insight";
@@ -67,17 +68,28 @@ export default async function FeedPage({
           <span className="text-primary">board</span>
         </h1>
         <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted-foreground">
-          Player form, audited weekly. Gamma-Poisson posteriors nominate the
-          movers, Benjamini-Hochberg keeps the false positives out, and every
-          surviving anomaly arrives with its statistical evidence attached.
+          Every week we check every Premier League player&#39;s numbers
+          against his own usual level. When someone suddenly does a lot more —
+          or a lot less — and it&#39;s very unlikely to be luck, he lands on
+          this board with the evidence attached.
         </p>
-        <Link
-          href="/how-it-works"
-          className="microlabel mt-4 inline-block transition-colors hover:text-primary"
-        >
-          new here? take the interactive tour →
-        </Link>
+        <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
+          <Link
+            href="/how-it-works"
+            className="microlabel transition-colors hover:text-primary"
+          >
+            new here? take the interactive tour →
+          </Link>
+          <Link
+            href="/methodology"
+            className="microlabel transition-colors hover:text-primary"
+          >
+            how the numbers work →
+          </Link>
+        </div>
       </header>
+
+      {rows && rows.length > 0 ? <ThisWeekStrip rows={rows} /> : null}
 
       <div className="sticky top-14 z-40 -mx-4 border-b border-border bg-background/85 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6">
         <FeedFilters teams={teams ?? []} count={rows?.length ?? 0} />

@@ -8,9 +8,9 @@ import { ANOMALY_TYPES } from "@/types/insight";
 import { cn } from "@/lib/utils";
 
 const SEVERITY_OPTIONS = [
-  { value: "60", label: "Severity ≥ 60" },
-  { value: "40", label: "Severity ≥ 40" },
-  { value: "all", label: "All severities" },
+  { value: "60", label: "Big changes only (60+)" },
+  { value: "40", label: "Notable and up (40+)" },
+  { value: "all", label: "Everything" },
 ] as const;
 
 function FilterSelect({
@@ -96,7 +96,7 @@ export function FeedFilters({
       </FilterSelect>
 
       <FilterSelect
-        label="Floor"
+        label="Show"
         value={searchParams.get("sev") ?? "60"}
         onChange={(v) => setParam("sev", v, "60")}
       >
@@ -108,7 +108,7 @@ export function FeedFilters({
       </FilterSelect>
 
       <span className="microlabel ml-auto">
-        {count} {count === 1 ? "anomaly" : "anomalies"}
+        {count} {count === 1 ? "player" : "players"} flagged
       </span>
     </div>
   );
